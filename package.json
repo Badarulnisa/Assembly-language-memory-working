@@ -1,0 +1,18 @@
+{
+  "name": "coal-lab",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "directories": {
+    "test": "node tests/run.mjs"
+  },
+  "scripts": {
+    "test": "node tests/run.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

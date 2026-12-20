@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>COAL Lab</title>
+<meta name="claude:search" content="An interactive 8086 assembly (COAL) simulator that runs a program one instruction at a time and shows registers, flags, data memory, the stack and console output as they change. It handles procedures, the stack, keyboard input and hooking interrupts, and you can step backwards. Pick an example or paste your own code. Memory cells light up when they are read or written. Similar to emu8086 or a simple assembly debugger.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;700&family=Spline+Sans+Mono:wght@400;600&display=swap">
+<style>
+:root{--bg:#E9EEF2;--pn:#fff;--ink:#13202B;--mut:#5A6A77;--ln:#C8D2DA;--cur:#2457D6;--on:#fff;--wr:#F4B73F;--wrt:#3A2700;--rd:#2BA593;--rdt:#04332D;--bad:#B3261E;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0F161C;--pn:#17212A;--ink:#E3EAEF;--mut:#8FA1AE;--ln:#2A3945;--cur:#7DA2FF;--on:#0B1220;--wr:#C9922A;--wrt:#FFF6E0;--rd:#2E9C8B;--rdt:#EAFFFB;--bad:#FF8A80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0F161C;--pn:#17212A;--ink:#E3EAEF;--mut:#8FA1AE;--ln:#2A3945;--cur:#7DA2FF;--on:#0B1220;--wr:#C9922A;--wrt:#FFF6E0;--rd:#2E9C8B;--rdt:#EAFFFB;--bad:#FF8A80;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Bricolage Grotesque",system-ui,sans-serif}
+code,pre,textarea,.mono,i{font-family:"Spline Sans Mono",ui-monospace,Menlo,monospace}
+header{padding:20px 20px 8px;max-width:1320px;margin:auto}
+h1{margin:0;font-size:28px;letter-spacing:-.02em}
+header p{margin:2px 0 12px;color:var(--mut);max-width:60ch}
+h2{font-size:15px;margin:0 0 8px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:inherit;font-size:14px;padding:7px 12px;border-radius:6px;border:1px solid var(--ink);background:var(--pn);color:var(--ink);cursor:pointer}
+button.go{background:var(--cur);border-color:var(--cur);color:var(--on);font-weight:600}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--cur);outline-offset:2px}
+#st{margin-top:10px;font-weight:600;min-height:1.5em}#st.bad{color:var(--bad)}
+main{display:grid;gap:12px;padding:8px 20px 28px;max-width:1320px;margin:auto;grid-template-columns:1.1fr 1fr 1.35fr;grid-template-areas:"code regs mem" "code stk mem" "con log log"}
+section{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:14px;min-width:0}
+.code{grid-area:code}.regs{grid-area:regs}.mem{grid-area:mem}.stk{grid-area:stk}.con{grid-area:con}.log{grid-area:log}
+textarea{width:100%;height:340px;resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:10px;font-size:13px;line-height:1.6}
+#list{font-size:13px;line-height:1.65;font-family:"Spline Sans Mono",ui-monospace,monospace;white-space:pre;overflow-x:auto;max-height:480px;overflow-y:auto}
+#list div{padding:0 8px;border-left:3px solid transparent}
+#list div.cur{border-color:var(--cur);background:color-mix(in srgb,var(--cur) 18%,transparent);font-weight:600}
+.n{display:inline-block;width:2.4em;color:var(--mut)}
+#regs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.reg{border:1px solid var(--ln);border-radius:6px;padding:6px 9px;display:grid;grid-template-columns:2.2em 1fr auto;align-items:baseline;gap:0 6px}
+.reg b{font-size:13px}.reg code{font-size:16px;font-weight:600}.reg span{color:var(--mut);font-size:12px}
+.reg small{grid-column:1/-1;color:var(--mut);font-size:11px;min-height:1.2em;font-family:"Spline Sans Mono",monospace}
+.reg.w{background:var(--wr);color:var(--wrt);border-color:var(--wr)}.reg.w span,.reg.w small{color:var(--wrt)}
+#flags{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.fl{border:1px solid var(--ln);border-radius:20px;padding:2px 12px;font-size:13px;color:var(--mut)}
+.fl.on{background:var(--cur);border-color:var(--cur);color:var(--on);font-weight:600}
+#mem{display:grid;grid-template-columns:3em repeat(16,minmax(0,1fr));gap:3px;font-size:11px}
+.ad{color:var(--mut);align-self:center;font-family:"Spline Sans Mono",monospace}
+#mem i{font-style:normal;text-align:center;padding:5px 0;border-radius:3px;background:var(--bg);border:1px solid transparent;overflow:hidden}
+#mem i.v{border-color:var(--cur)}
+#mem i.r{background:var(--rd);color:var(--rdt)}
+#mem i.w{background:var(--wr);color:var(--wrt);animation:pop .35s}
+@keyframes pop{from{transform:scale(1.5)}}
+@media (prefers-reduced-motion:reduce){#mem i.w{animation:none}}
+#leg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px;color:var(--mut)}
+.key{margin:8px 0 0;font-size:12px;color:var(--mut)}
+#stk div,#ivt div{display:flex;gap:14px;align-items:baseline;padding:4px 8px;border-bottom:1px solid var(--ln)}
+#stk div.w,#ivt div.w{background:var(--wr);color:var(--wrt)}
+#stk em,#ivt em{margin-left:auto;font-style:normal;font-weight:700;color:var(--cur)}
+.mut{color:var(--mut);margin:0}
+#kb{width:100%;margin-top:8px;font:inherit;padding:7px 10px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);color:var(--ink)}
+pre#con{margin:0;min-height:90px;background:#0C1116;color:#D7E3EA;border-radius:6px;padding:10px;font-size:13px;white-space:pre-wrap}
+ol{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto}
+ol li{padding:8px 0;border-bottom:1px solid var(--ln)}
+ol li p{margin:2px 0 0;font-size:13px}ol li p.d{color:var(--mut);font-family:"Spline Sans Mono",monospace;font-size:12px}
+ol li code{background:var(--bg);padding:1px 6px;border-radius:4px;margin-left:6px}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"code" "regs" "mem" "stk" "con" "log"}}
+
+main{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);grid-template-areas:"code side" "con side";align-items:start}
+.side{grid-area:side;position:sticky;top:8px}
+[hidden]{display:none!important}
+header{padding-bottom:0}h1{font-size:22px}
+.bar{gap:6px}.grp{display:inline-flex;gap:0}.grp button{border-radius:0;margin-left:-1px}.grp button:first-child{border-radius:6px 0 0 6px;margin:0}.grp button:last-child{border-radius:0 6px 6px 0}
+button.go{padding:7px 22px}#ex{max-width:min(100%,340px)}
+#brief{margin:8px 0 0;color:var(--mut);max-width:80ch}
+#st{margin:0 0 8px}
+#nx{border-left:4px solid var(--cur);padding:4px 0 4px 12px;margin-bottom:14px;min-height:92px}
+#nx .big{font-size:20px;font-weight:600;display:block}#nx p{margin:4px 0 0}#nx .d{color:var(--mut);font-size:13px}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--ln);margin-bottom:12px}
+nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:6px 12px;position:relative}
+nav button[aria-selected=true]{border-color:var(--cur);font-weight:700}
+nav button.ch::after{content:"";position:absolute;top:6px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--wr)}
+.row{display:flex;justify-content:space-between;align-items:center}
+#fmt{margin-bottom:8px}#list{max-height:430px}textarea{height:430px}
+.con{padding-top:10px}pre#con{min-height:60px}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"side" "code" "con"}.side{position:static}}
+</style></head>
+<body>
+<header><h1>COAL Lab</h1>
+<div class="bar"><select id="ex" aria-label="Program"></select>
+<span class="grp"><button id="back">Back</button><button id="step" class="go">Step</button><button id="play">Play</button><button id="end">Run to end</button></span>
+<button id="reset">Reset</button><button id="edit">Edit program</button></div>
+<p id="brief"></p></header>
+<main>
+<section class="code"><textarea id="src" spellcheck="false" hidden></textarea><div id="list"></div></section>
+<section class="con"><div class="row"><h2>Console</h2><button id="typeit" hidden></button></div><pre id="con"></pre><input id="kb" autocomplete="off" placeholder="Keyboard: type here when the program asks for a key"></section>
+<section class="side"><div id="st" role="status"></div><div id="nx"></div>
+<nav role="tablist"><button role="tab" data-t="regs" aria-selected="true">Registers</button><button role="tab" data-t="mem">Memory</button><button role="tab" data-t="stk">Stack</button><button role="tab" data-t="log">History</button></nav>
+<div id="p-regs"><div id="regs"></div><div id="flags"></div></div>
+<div id="p-mem" hidden><select id="fmt" aria-label="Memory display"><option value="h">Hex</option><option value="d">Decimal</option><option value="c">Characters</option></select><div id="mem"></div><div id="leg"></div><p class="key">Amber: written by the last step. Green: read. Blue outline: start of a variable. Showing the first 128 bytes of the data segment.</p></div>
+<div id="p-stk" hidden><h2>Stack, top first</h2><div id="stk"></div><h2 style="margin-top:16px">Hooked interrupts</h2><div id="ivt"></div></div>
+<div id="p-log" hidden><ol id="log"></ol></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SAMPLES={
+"Add two numbers":`.data
+a db 5
+b db 7
+sum db 0
+.code
+  mov al, a
+  add al, b
+  mov sum, al
+  mov ah, 4ch
+  int 21h`,
+"Sum of an array (loop)":`.data
+arr db 4, 9, 2, 7
+total db 0
+.code
+  mov cx, 4
+  mov si, 0
+  mov al, 0
+again:
+  add al, arr[si]
+  inc si
+  loop again
+  mov total, al
+  mov ah, 4ch
+  int 21h`,
+"Swap with the stack":`.code
+  mov ax, 1111h
+  mov bx, 2222h
+  push ax
+  push bx
+  pop ax
+  pop bx
+  mov ah, 4ch
+  int 21h`,
+"Print a string":`.data
+msg db 'Hello COAL$'
+.code
+  mov ah, 9
+  mov dx, offset msg
+  int 21h
+  mov ah, 4ch
+  int 21h`,
+"Print 1 to 5":`.code
+  mov cx, 5
+  mov dl, '1'
+next:
+  mov ah, 2
+  int 21h
+  inc dl
+  loop next
+  mov ah, 4ch
+  int 21h`,
+"Largest in an array (cmp and jumps)":`.data
+arr dw 12, 40, 7, 25
+max dw 0
+.code
+  mov cx, 4
+  mov si, 0
+  mov ax, arr[si]
+top:
+  add si, 2
+  dec cx
+  jz done
+  cmp ax, arr[si]
+  jge top
+  mov ax, arr[si]
+  jmp top
+done:
+  mov max, ax
+  mov ah, 4ch
+  int 21h`,
+"Lab 7: parameters on the stack":`.model small
+.stack
+.data
+.code
+Main proc
+  mov ax,@data
+  mov ds,ax
+  mov ax,5
+  mov bx,10
+  push ax
+  push bx
+  call addition
+  pop bx
+  pop bx
+  .exit
+Main endp
+
+Addition proc
+  push bp
+  mov bp,sp
+  mov ax,0
+  add ax,[bp+4]
+  add ax,[bp+6]
+  pop bp
+  ret
+Addition endp`,
+"Lab 7: array passed by reference":`.model small
+.data
+array db 1,2,3,4,5
+.code
+Main proc
+  mov ax,@data
+  mov ds,ax
+  mov bx,offset array
+  mov ax,5
+  push bx
+  push ax
+  call addition
+  pop bx
+  pop bx
+  .exit
+Main endp
+
+Addition proc
+  push bp
+  push cx
+  push si
+  mov bp,sp
+  mov cx,[bp+8]
+  mov ax,[bp+10]
+  mov bp,ax
+  mov ax,0
+  mov si,0
+l1:
+  add al,ds:[bp+si]
+  inc si
+  loop l1
+  pop si
+  pop cx
+  pop bp
+  ret
+Addition endp`,
+"Lab 7: local variables on the stack":`.model small
+.data
+.code
+Main proc
+  push bp
+  mov bp,sp
+  sub sp,4
+  mov word ptr [bp-2],5
+  mov word ptr [bp-4],10
+  mov sp,bp
+  pop bp
+  ret
+Main endp`,
+"Lab 9: read a digit (INT 21h, AH=1)":`.model small
+.stack 100h
+.data
+n db ?
+.code
+mov ax,@data
+mov ds,ax
+mov ah,0x1
+int 0x21
+sub al,0x30
+mov n,al
+mov ah,0x4c
+int 0x21`,
+"Lab 9 Task 1: read a hex number":`.model small
+.stack 100h
+.data
+num dw ?
+.code
+main proc
+    mov ax,@data
+    mov ds,ax
+
+    call readhex        ; result comes back in BX
+    mov num,bx
+
+    mov ah,4Ch
+    int 21h
+main endp
+
+readhex proc            ; returns BX = number
+    push ax
+    push cx
+    xor bx,bx
+    mov ch,4            ; 4 digits to read
+    mov cl,4            ; shift amount
+rd:
+    mov ah,1
+    int 21h             ; AL = typed char
+    cmp al,'9'
+    jbe dig             ; '0'-'9'
+    and al,0DFh         ; lowercase to uppercase
+    sub al,7            ; 'A'(41h) becomes 3Ah, then -30h = 0Ah
+dig:
+    sub al,30h
+    shl bx,cl           ; make room
+    or  bl,al           ; insert digit
+    dec ch
+    jnz rd
+    pop cx
+    pop ax
+    ret
+readhex endp
+end main`,
+"Lab 9: hook divide error (INT 0)":`.model small
+.data
+.code
+mov ax,@data
+mov ds,ax
+mov ax,0
+mov es,ax
+mov word ptr es:[0 * 4 + 0],isr0
+mov word ptr es:[0 * 4 + 2],cs
+mov ax,100
+mov bl,0
+div bl
+.exit
+isr0 proc
+jmp l@1
+msg: db "Divide by Zero Exception!$"
+l@1:
+mov dx,offset msg
+mov ah,9
+int 0x21
+iret
+isr0 endp`,
+"Lab 9: hook overflow (INTO)":`.model small
+.data
+.code
+mov ax,@data
+mov ds,ax
+mov ax,0
+mov es,ax
+mov word ptr es:[4 * 4 + 0],isr4
+mov word ptr es:[4 * 4 + 2],cs
+mov al,127
+mov bl,1
+add al,bl
+into
+.exit
+isr4 proc
+jmp l@1
+msg: db "Overflow flag is set$"
+l@1:
+mov dx,offset msg
+mov ah,9
+int 0x21
+iret
+isr4 endp`,
+"Lab 7 Program 1: main procedure":`.model small
+.stack
+.data
+.code
+Main proc
+  mov ax,@data
+  mov ds,ax
+  .exit
+Main endp`,
+"Lab 7 Program 2: parameters in registers":`.model small
+.stack
+.data
+.code
+Main proc
+  mov ax,@data
+  mov ds,ax
+  mov ax,5
+  mov bx,10
+  call addition
+  .exit
+Main endp
+
+Addition proc
+  add ax,bx
+  ret
+Addition endp`,
+"Lab 7 Task 1: SUM of arrays A and B into C":`.model small
+.stack 100h
+.data
+a db 1,2,3,4,5
+b db 10,20,30,40,50
+c db 0,0,0,0,0
+.code
+main proc
+  mov ax,@data
+  mov ds,ax
+  mov ax,offset a
+  push ax
+  mov ax,offset b
+  push ax
+  mov ax,offset c
+  push ax
+  mov ax,5
+  push ax
+  call sum
+  add sp,8
+  .exit
+main endp
+
+sum proc
+  push bp
+  mov bp,sp
+  push ax
+  push cx
+  push si
+  push di
+  push bx
+  mov cx,[bp+4]
+  mov di,[bp+6]
+  mov bx,[bp+8]
+  mov si,[bp+10]
+next:
+  mov al,[si]
+  add al,[bx]
+  mov [di],al
+  inc si
+  inc bx
+  inc di
+  loop next
+  pop bx
+  pop di
+  pop si
+  pop cx
+  pop ax
+  pop bp
+  ret
+sum endp`,
+"Lab 7 Task 2: palindrome check (DL = 1 or 0)":`.model small
+.stack 100h
+.data
+str db 'racecar'
+wlen equ 7
+.code
+main proc
+  mov ax,@data
+  mov ds,ax
+  mov si,0
+  mov di,wlen
+  dec di
+  mov dl,1
+chk:
+  cmp si,di
+  jae done
+  mov al,str[si]
+  cmp al,str[di]
+  jne no
+  inc si
+  dec di
+  jmp chk
+no:
+  mov dl,0
+done:
+  mov ah,4ch
+  int 21h
+main endp`,
+"Lab 9 Example: print Hello (INT 21h, AH=9)":`.model small
+.stack 100h
+.data
+Msg db "Hello$"
+.code
+Mov ax,@data
+Mov ds,ax
+Mov ah,0x9
+Mov dx,offset msg
+Int 0x21
+Mov ah,0x4c
+Int 0x21`,
+"Lab 9 Task 2: print a 16-bit number in hex":`.model small
+.stack 100h
+.data
+num dw 0BEEFh
+.code
+main proc
+  mov ax,@data
+  mov ds,ax
+  mov bx,num
+  call printhex
+  mov ah,4Ch
+  int 21h
+main endp
+
+printhex proc
+  push ax
+  push bx
+  push cx
+  push dx
+  mov ch,4
+  mov cl,4
+nxt:
+  rol bx,cl
+  mov dl,bl
+  and dl,0Fh
+  cmp dl,9
+  jbe digit
+  add dl,7
+digit:
+  add dl,30h
+  mov ah,2
+  int 21h
+  dec ch
+  jnz nxt
+  pop dx
+  pop cx
+  pop bx
+  pop ax
+  ret
+printhex endp`,
+"Lab 9 Task 3: add two hex numbers":`.model small
+.stack 100h
+.data
+m1 db 'First: $'
+m2 db 13,10,'Second: $'
+m3 db 13,10,'Sum: $'
+.code
+main proc
+  mov ax,@data
+  mov ds,ax
+  mov ah,9
+  mov dx,offset m1
+  int 21h
+  call readhex
+  push bx
+  mov ah,9
+  mov dx,offset m2
+  int 21h
+  call readhex
+  pop ax
+  add bx,ax
+  mov ah,9
+  mov dx,offset m3
+  int 21h
+  jnc show
+  mov dl,'1'
+  mov ah,2
+  int 21h
+show:
+  call printhex
+  mov ah,4Ch
+  int 21h
+main endp
+
+readhex proc
+  push ax
+  push cx
+  xor bx,bx
+  mov ch,4
+  mov cl,4
+rd:
+  mov ah,1
+  int 21h
+  cmp al,'9'
+  jbe dig
+  and al,0DFh
+  sub al,7
+dig:
+  sub al,30h
+  shl bx,cl
+  or bl,al
+  dec ch
+  jnz rd
+  pop cx
+  pop ax
+  ret
+readhex endp
+
+printhex proc
+  push ax
+  push bx
+  push cx
+  push dx
+  mov ch,4
+  mov cl,4
+nxt:
+  rol bx,cl
+  mov dl,bl
+  and dl,0Fh
+  cmp dl,9
+  jbe digit
+  add dl,7
+digit:
+  add dl,30h
+  mov ah,2
+  int 21h
+  dec ch
+  jnz nxt
+  pop dx
+  pop cx
+  pop bx
+  pop ax
+  ret
+printhex endp`,
+"Lab 9 Task 4: hook INT 65h (add, multiply, divide)":`.model small
+.stack 100h
+.data
+p dw 12
+q dw 5
+rsum dw 0
+rmul dw 0
+big dw 100
+divisor db 7
+qt db 0
+rm db 0
+.code
+main proc
+  mov ax,@data
+  mov ds,ax
+  mov ax,0
+  mov es,ax
+  mov word ptr es:[65h*4+0],isr65
+  mov word ptr es:[65h*4+2],cs
+  mov si,offset p
+  mov di,offset q
+  mov bx,offset rsum
+  mov ah,1
+  int 65h
+  mov bx,offset rmul
+  mov ah,2
+  int 65h
+  mov si,offset big
+  mov di,offset divisor
+  mov ah,3
+  int 65h
+  mov qt,al
+  mov rm,ah
+  .exit
+main endp
+
+isr65 proc
+  cmp ah,1
+  je s1
+  cmp ah,2
+  je s2
+  cmp ah,3
+  je s3
+  iret
+s1:
+  mov ax,[si]
+  add ax,[di]
+  mov [bx],ax
+  iret
+s2:
+  push dx
+  mov ax,[si]
+  mul word ptr [di]
+  mov [bx],ax
+  pop dx
+  iret
+s3:
+  mov ax,[si]
+  div byte ptr [di]
+  iret
+isr65 endp`};
+const HINT={
+"Lab 7 Task 1: SUM of arrays A and B into C":{t:"Passes A, B, C and the size on the stack. After it ends, array c holds 11, 22, 33, 44, 55."},
+"Lab 7 Task 2: palindrome check (DL = 1 or 0)":{t:"DL ends as 1 for a palindrome and 0 otherwise. Change the word in str (and wlen) to try others."},
+"Lab 7: local variables on the stack":{t:"The handout writes both values to [bp-2], so the second overwrites the first. This version uses [bp-4] for the second."},
+"Lab 9: read a digit (INT 21h, AH=1)":{t:"Reads one key, turns it into a number and stores it in n.",k:"7"},
+"Lab 9 Task 1: read a hex number":{t:"Type exactly 4 hex digits. The number is stored in num.",k:"1A2F"},
+"Lab 9 Task 2: print a 16-bit number in hex":{t:"Prints the 16-bit variable num as 4 hex digits."},
+"Lab 9 Task 3: add two hex numbers":{t:"Type two numbers of 4 hex digits each. A carry out of 16 bits prints as a leading 1.",k:"12AB00FF"},
+"Lab 9 Task 4: hook INT 65h (add, multiply, divide)":{t:"Service 1 adds, 2 multiplies, 3 divides. Check rsum, rmul, qt and rm on the Memory tab; the ISR keeps every register except AX."}};
+const EX={mov:'copies the source into the destination; the source stays the same',add:'adds the source to the destination and keeps the sum in the destination',sub:'subtracts the source from the destination',cmp:'subtracts but discards the result; only the flags change',inc:'adds 1',dec:'subtracts 1',and:'bitwise AND',or:'bitwise OR',xor:'bitwise XOR',not:'flips every bit',neg:'negates the value (two’s complement)',test:'an AND that only sets flags',shl:'shifts bits left, doubling the value for each shift',shr:'shifts bits right, halving the value for each shift',mul:'multiplies AL (or AX) by the operand',div:'divides AX (or DX:AX) by the operand: quotient first, remainder second',push:'SP drops by 2, then the value is stored at the new top of the stack',pop:'loads the value at SP into the destination, then SP rises by 2',jmp:'always jumps to the label',loop:'subtracts 1 from CX and jumps while CX is not zero',call:'saves a return point on the stack and jumps',ret:'returns to the caller',lea:'loads the address of the operand, not its contents',xchg:'swaps the two operands',int:'a DOS service call; AH picks the function (2 prints DL, 9 prints the string at DX, 4Ch exits)',nop:'does nothing',iret:'pops IP, CS and FLAGS to return from an interrupt service routine',pushf:'pushes the FLAGS register onto the stack',popf:'pops the top of the stack into FLAGS',into:'raises INT 4 only if the overflow flag is set',rol:'rotates bits left; the bit that falls off re-enters on the right',ror:'rotates bits right; the bit that falls off re-enters on the left',exit:'ends the program (the .exit directive)',clc:'clears the carry flag',stc:'sets the carry flag'};
+const R16=['ax','bx','cx','dx','si','di','sp','bp'];
+const R8={al:['ax',0],ah:['ax',8],bl:['bx',0],bh:['bx',8],cl:['cx',0],ch:['cx',8],dl:['dx',0],dh:['dx',8]};
+let R,F,M,V,L,P=[],pc=0,out='',halted=false,steps=0,log=[],error='',NOTE='',timer=null,editing=false,inbuf='',waiting=false,hist=[],UW=[],EQ={};
+const rs=new Set,ws=new Set;let chg=new Set;
+const DSEG=0x40,DB=DSEG<<4,SEG=['cs','ds','es','ss'];const phys=(sg,o)=>((R[sg]<<4)+o)&1048575;
+const hx=(n,w=4)=>n.toString(16).toUpperCase().padStart(w,'0');
+const getR=n=>n in R8?(R[R8[n][0]]>>R8[n][1])&255:R[n];
+const setR=(n,v)=>{if(n in R8){const[r,s]=R8[n];R[r]=(R[r]&~(255<<s))|((v&255)<<s)}else R[n]=v&65535};
+function num(s){s=s.trim();let m;if(s.toLowerCase() in EQ)return EQ[s.toLowerCase()];
+ if(m=s.match(/^'(.)'$/))return m[1].charCodeAt(0);
+ if(/^-?\d+$/.test(s))return parseInt(s,10);
+ if(/^0x[0-9a-f]+$/i.test(s))return parseInt(s,16);
+ if(m=s.match(/^(-?[0-9a-f]+)h$/i))return parseInt(m[1],16);
+ if(m=s.match(/^([01]+)b$/i))return parseInt(m[1],2);
+ throw Error(`Can’t understand “${s}”. Check the spelling of the register, variable or number.`)}
+function ev(e){let a=0;e.replace(/\s/g,'').split(/(?=[+-])/).forEach(p=>{const sg=p[0]=='-'?-1:1;p=p.replace(/^[+-]/,'').toLowerCase();if(!p)return;a+=sg*p.split('*').reduce((x,y)=>x*(R16.includes(y)?R[y]:y in V?V[y].a:y in L?L[y]:num(y)),1)});return a&65535}
+function opd(s){s=s.trim();let size=0,m=s.match(/^(byte|word)\s+ptr\s+(.*)$/i);
+ if(m){size=m[1].toLowerCase()=='byte'?1:2;s=m[2].trim()}
+ let seg='';if(m=s.match(/^([cdes]s)\s*:\s*(.*)$/i)){seg=m[1].toLowerCase();s=m[2].trim()}
+ const l=s.toLowerCase();
+ if(R16.includes(l)||SEG.includes(l))return{t:'r',n:l,size:2};
+ if(l in R8)return{t:'r',n:l,size:1};
+ if(l=='@data')return{t:'i',v:DSEG};
+ if(m=l.match(/^offset\s+(\w+)$/)){if(m[1] in L&&!(m[1] in V))return{t:'i',v:L[m[1]]};if(!(m[1] in V))throw Error(`Unknown variable “${m[1]}”`);return{t:'i',v:V[m[1]].a}}
+ if(m=l.match(/^(\w*)\s*\[(.*)\]$/)){const b=m[1];if(b&&!(b in V))throw Error(`Unknown variable “${b}”`);{const off=((b?V[b].a:0)+ev(m[2]))&65535;return{t:'m',a:phys(seg||(/\bbp\b/.test(m[2])?'ss':'ds'),off),off,size:size||(b?V[b].size:0)}}}
+ if(l in V)return{t:'m',a:phys(seg||'ds',V[l].a),off:V[l].a,size:size||V[l].size};
+ if(l in L)return{t:'i',v:L[l]};
+ return{t:'i',v:num(s)}}
+function rd(o,z){if(o.t=='i')return o.v&(z==1?255:65535);if(o.t=='r')return getR(o.n);
+ const s=o.size||z;for(let i=0;i<s;i++)rs.add((o.a+i)&1048575);
+ return s==1?M[o.a]:M[o.a]|M[(o.a+1)&1048575]<<8}
+function wr(o,v,z){if(o.t=='r')return setR(o.n,v);if(o.t!='m')throw Error('The destination must be a register or a memory location');
+ const s=o.size||z;for(let i=0;i<s;i++){UW.push([(o.a+i)&1048575,M[(o.a+i)&1048575]]);M[(o.a+i)&1048575]=(v>>(8*i))&255;ws.add((o.a+i)&1048575)}}
+const putW=(a,v)=>{UW.push([a,M[a]],[(a+1)&1048575,M[(a+1)&1048575]]);M[a]=v&255;M[(a+1)&1048575]=(v>>8)&255;ws.add(a);ws.add((a+1)&1048575)};
+const getW=a=>{rs.add(a);rs.add((a+1)&1048575);return M[a]|M[(a+1)&1048575]<<8};
+const push=v=>{R.sp=(R.sp-2)&65535;putW(phys('ss',R.sp),v)};
+const pop=()=>{const v=getW(phys('ss',R.sp));R.sp=(R.sp+2)&65535;return v};
+const pack=()=>2|F.c|F.z<<6|F.s<<7|F.o<<11;
+const unpack=v=>{F.c=v&1;F.z=v>>6&1;F.s=v>>7&1;F.o=v>>11&1};
+function intr(n,ret){const e=n*4,o=M[e]|M[e+1]<<8,s=M[e+2]|M[e+3]<<8;if(!o&&!s)return null;rs.add(e);push(pack());push(R.cs);push(ret);R.cs=s;NOTE=`INT ${hx(n,2)}h found a hooked ISR in the vector table: FLAGS, CS and the return address were pushed, then control jumped to the ISR`;return o}
+function zs(r,z){r&=z==1?255:65535;F.z=r==0?1:0;F.s=(r>>(z*8-1))&1;return r}
+function alu(op,a,b,z){const mask=z==1?255:65535,top=z==1?128:32768;let r;
+ if(op=='add'){r=a+b;F.c=r>mask?1:0;F.o=(~(a^b)&(a^r)&top)?1:0}
+ else{r=a-b;F.c=r<0?1:0;F.o=((a^b)&(a^r)&top)?1:0}
+ return zs(r,z)}
+const C={je:()=>F.z,jz:()=>F.z,jne:()=>!F.z,jnz:()=>!F.z,jg:()=>!F.z&&F.s==F.o,jge:()=>F.s==F.o,jl:()=>F.s!=F.o,jle:()=>F.z||F.s!=F.o,ja:()=>!F.c&&!F.z,jae:()=>!F.c,jnc:()=>!F.c,jb:()=>F.c,jc:()=>F.c,jbe:()=>F.c||F.z,js:()=>F.s,jns:()=>!F.s};
+function reset(){stop();R={ax:0,bx:0,cx:0,dx:0,si:0,di:0,sp:65534,bp:0,cs:0x700,ds:DSEG,es:DSEG,ss:0x2000};F={z:0,s:0,c:0,o:0};M=new Uint8Array(1<<20);inbuf='';waiting=false;hist=[];UW=[];EQ={};V={};L={};P=[];pc=0;out='';halted=false;steps=0;log=[];rs.clear();ws.clear();chg=new Set;error=''}
+function parse(src){src=src.replace(/[\u201C\u201D]/g,'"').replace(/[\u2018\u2019]/g,"'");let addr=0,sec='code';
+ src.split('\n').forEach((raw,i)=>{let t=raw.replace(/;.*$/,'').trim(),l=t.toLowerCase(),m;if(!t)return;
+  if(m=l.match(/^\.(data|code|stack|model)/)){if(m[1]=='data')sec='data';if(m[1]=='code')sec='code';return}
+  if(l=='.exit'){P.push({op:'exit',args:[],line:i,txt:t});return}
+  if(m=l.match(/^([\w@]+)\s+(proc|endp)\b/)){if(m[2]=='proc')L[m[1].toLowerCase()]=P.length;return}
+  if(/^(org|include|end|assume|title)\b/.test(l))return;
+  if(m=t.match(/^(\w+)\s+equ\s+(.+)$/i)){EQ[m[1].toLowerCase()]=ev(m[2].replace(/\$/g,addr));return}
+  if(sec=='data'||/^[\w@]+\s*:?\s*(db|dw)\s/i.test(t)){m=t.match(/^([\w@]+)\s*:?\s*(db|dw)\s+(.+)$/i);
+   if(!m)throw Error(`Line ${i+1}: data lines look like  x db 5, 6  or  msg db 'Hi$'`);
+   const sz=m[2].toLowerCase()=='db'?1:2,a0=addr;
+   (m[3].match(/'[^']*'|"[^"]*"|[^,]+/g)||[]).forEach(tok=>{tok=tok.trim();
+    if(/^['"]/.test(tok)){for(const c of tok.slice(1,-1))M[DB+addr++]=c.charCodeAt(0);return}
+    const dm=tok.match(/^(\d+)\s+dup\s*\((.*)\)$/i),cnt=dm?+dm[1]:1,q=dm?dm[2].trim():tok,val=q=='?'?0:num(q);
+    for(let k=0;k<cnt;k++)for(let b=0;b<sz;b++)M[DB+addr++]=(val>>(8*b))&255});
+   V[m[1].toLowerCase()]={a:a0,size:sz,len:addr-a0};return}
+  if(m=t.match(/^([\w@]+):\s*(.*)$/)){L[m[1].toLowerCase()]=P.length;t=m[2];if(!t)return}
+  const w=t.match(/^(\w+)\s*(.*)$/);if(!w)throw Error(`Line ${i+1}: can’t read “${t}”`);
+  P.push({op:w[1].toLowerCase(),args:(w[2].match(/'[^']*'|[^,]+/g)||[]).map(x=>x.trim()),line:i,txt:t})});
+ if(!P.length)throw Error('No instructions found. Put your code after .code')}
+function sizeOf(x,y){if((x.t=='r'&&y.t!='i'&&y.size&&y.size!=x.size)||(y.t=='r'&&x.t!='i'&&x.size&&x.size!=y.size))throw Error('Size mismatch: one operand is 8-bit and the other is 16-bit');return x.size||y.size||2}
+function exec(){const I=P[pc],op=I.op,a=I.args;let nx=pc+1;NOTE='';
+ const D=()=>opd(a[0]),S=()=>opd(a[1]);
+ const two=f=>{const d=D(),s=S();f(d,s,sizeOf(d,s))};
+ const jump=(take)=>{const t=L[(a[0]||'').toLowerCase()];if(t===undefined)throw Error(`Unknown label “${a[0]}”`);if(take){nx=t;NOTE=`jump taken to line ${P[t]?P[t].line+1:'end'}`}else NOTE='jump not taken, so execution continues'};
+ 
+ switch(op){
+ case 'mov':two((d,s,z)=>wr(d,rd(s,z),z));break;
+ case 'add':case 'sub':case 'cmp':two((d,s,z)=>{const r=alu(op,rd(d,z),rd(s,z),z);if(op!='cmp')wr(d,r,z)});break;
+ case 'and':case 'or':case 'xor':case 'test':two((d,s,z)=>{const x=rd(d,z),y=rd(s,z),r=op=='or'?x|y:op=='xor'?x^y:x&y;F.c=F.o=0;zs(r,z);if(op!='test')wr(d,r,z)});break;
+ case 'adc':case 'sbb':two((d,s,z)=>{const x=rd(d,z),y=rd(s,z)+F.c;wr(d,alu(op=='adc'?'add':'sub',x,y,z),z)});break;
+ case 'inc':case 'dec':{const d=D(),z=d.size||2,c=F.c,r=alu(op=='inc'?'add':'sub',rd(d,z),1,z);F.c=c;wr(d,r,z);break}
+ case 'neg':{const d=D(),z=d.size||2,r=alu('sub',0,rd(d,z),z);wr(d,r,z);break}
+ case 'not':{const d=D(),z=d.size||2;wr(d,~rd(d,z),z);break}
+ case 'shl':case 'shr':{const d=D(),z=d.size||2,n=/^cl$/i.test(a[1])?getR('cl'):num(a[1]),mk=z==1?255:65535;let v=rd(d,z);
+  for(let i=0;i<n;i++){if(op=='shl'){F.c=(v>>(z*8-1))&1;v=(v<<1)&mk}else{F.c=v&1;v>>=1}}wr(d,zs(v,z),z);break}
+ case 'mul':{const s=D(),z=s.size||2;if(z==1){const r=getR('al')*rd(s,1);R.ax=r&65535;F.c=F.o=r>255?1:0}else{const r=R.ax*rd(s,2);R.ax=r&65535;R.dx=(r>>>16)&65535;F.c=F.o=R.dx?1:0}break}
+ case 'div':{const s=D(),z=s.size||2,v=rd(s,z);if(!v||Math.floor((z==1?R.ax:R.dx*65536+R.ax)/v)>(z==1?255:65535)){const t=intr(0,nx);if(t==null)throw Error(v?'Divide overflow (INT 0) and no ISR is hooked':'Divide by zero (INT 0) and no ISR is hooked');nx=t;break}
+  if(z==1){const q=Math.floor(R.ax/v);if(q>255)throw Error('Divide overflow: the quotient does not fit in AL');const rm=R.ax%v;setR('al',q);setR('ah',rm)}
+  else{const n=R.dx*65536+R.ax,q=Math.floor(n/v);if(q>65535)throw Error('Divide overflow: the quotient does not fit in AX');R.ax=q;R.dx=n%v}break}
+ case 'push':{push(rd(D(),2));break}
+ case 'pop':{const d=D();wr(d,pop(),2);break}
+ case 'xchg':{const d=D(),s=S(),z=sizeOf(d,s),x=rd(d,z),y=rd(s,z);wr(d,y,z);wr(s,x,z);break}
+ case 'lea':{const d=D(),s=S();if(s.t!='m')throw Error('LEA needs a memory operand like [bx] or a variable name');setR(d.n,s.off);break}
+ case 'jmp':jump(true);break;
+ case 'loop':R.cx=(R.cx-1)&65535;jump(R.cx!=0);break;
+ case 'call':{push(nx);jump(true);break}
+ case 'ret':if(R.sp==65534){halted=true;NOTE='nothing left to return to, so the program ends';break}nx=pop();break;
+ case 'int':{const n=num(a[0]),h=intr(n,nx);if(h!=null){nx=h;break}if(n==0x10){NOTE=getR('ah')==9?(out+=String.fromCharCode(getR('al')).repeat(R.cx||1),'printed the character in AL'):'BIOS video call noted; cursor and colours are not simulated';break}if(n!=0x21)throw Error(`INT ${hx(n,2)}h isn’t hooked and has no built-in handler`);const ah=getR('ah');
+  if(ah==1||ah==7){if(!inbuf)throw 'wait';const c=inbuf[0];inbuf=inbuf.slice(1);setR('al',c.charCodeAt(0));if(ah==1)out+=(c=='\r'?'\r\n':c);NOTE=`read the key “${c}” into AL`}else if(ah==2){out+=String.fromCharCode(getR('dl'));NOTE='printed one character from DL'}
+  else if(ah==9){let p=R.dx,k=0;while(M[phys('ds',p)]!=36&&k++<4000){rs.add(phys('ds',p));out+=String.fromCharCode(M[phys('ds',p)]);p=(p+1)&65535}NOTE='printed the string at DX up to the $ sign'}
+  else if(ah==0x4C){halted=true;NOTE='program ended'}
+  else throw Error(`INT 21h function ${hx(ah,2)}h isn’t supported`);break}
+ case 'iret':nx=pop();R.cs=pop();unpack(pop());NOTE='IRET popped IP, CS and FLAGS, returning to the interrupted program';break;
+ case 'pushf':push(pack());break;
+ case 'popf':unpack(pop());break;
+ case 'into':if(F.o){const t=intr(4,nx);if(t==null)NOTE='OF is set but INT 4 is not hooked, so nothing happens';else nx=t}else NOTE='OF is clear, so no interrupt is raised';break;
+ case 'rol':case 'ror':{const d=D(),z=d.size||2,n=/^cl$/i.test(a[1])?getR('cl'):num(a[1]),mk=z==1?255:65535;let v=rd(d,z);for(let i=0;i<n;i++){if(op=='rol'){F.c=(v>>(z*8-1))&1;v=((v<<1)|F.c)&mk}else{F.c=v&1;v=(v>>1)|(F.c<<(z*8-1))}}wr(d,v,z);break}
+ case 'jcxz':jump(!R.cx);break;
+ case 'cbw':setR('ah',getR('al')&128?255:0);break;
+ case 'cwd':R.dx=R.ax&32768?65535:0;break;
+ case 'clc':F.c=0;break;
+ case 'stc':F.c=1;break;
+ case 'cli':case 'sti':case 'cld':case 'std':break;
+ case 'exit':halted=true;NOTE='program ended';break;
+ case 'nop':break;
+ case 'hlt':halted=true;break;
+ default:if(C[op]){jump(!!C[op]());break}throw Error(`The instruction “${op}” isn’t supported here`)}
+ return nx}
+const lst=s=>{const x=[...s].sort((p,q)=>p-q);return x.slice(0,4).map(v=>hx(v)).join(', ')+(x.length>4?'…':'')};
+function step(r=true){if(halted)return false;
+ if(pc>=P.length){halted=true;if(r)render();return false}
+ rs.clear();ws.clear();waiting=false;UW=[];const snap={R:{...R},F:{...F},pc,out,halted,steps,inbuf,ll:log.length,mw:UW,chg:new Set(chg)};const b={...R},bf={...F},I=P[pc];
+ try{pc=exec()}catch(e){if(e==='wait'){waiting=true;if(r)render();return true}error=`Line ${I.line+1}: ${e.message}`;halted=true;if(r)render();return false}
+ steps++;hist.push(snap);if(hist.length>5000)hist.shift();if(pc>=P.length)halted=true;
+ chg=new Set([...R16,...SEG].filter(k=>R[k]!=b[k]));
+ const ch=[...chg].map(k=>`${k.toUpperCase()} ${hx(b[k])}→${hx(R[k])}`);
+ ['z','s','c','o'].forEach(k=>{if(F[k]!=bf[k])ch.push(`${k.toUpperCase()}F ${bf[k]}→${F[k]}`)});
+ if(rs.size&&I.op!='int'&&I.op!='pop')ch.push(`read memory ${lst(rs)}`);
+ if(ws.size)ch.push(`wrote memory ${lst(ws)}`);
+ log.push({n:steps,txt:I.txt,why:EX[I.op]||(C[I.op]?'a conditional jump: it jumps only if its flag condition is true':''),note:NOTE,ch});
+ if(r)render();return !halted}
+function stepBack(){const s=hist.pop();if(!s)return;for(let i=s.mw.length-1;i>=0;i--)M[s.mw[i][0]]=s.mw[i][1];R=s.R;F=s.F;pc=s.pc;out=s.out;halted=s.halted;steps=s.steps;inbuf=s.inbuf;log.length=s.ll;chg=s.chg;error='';waiting=false;rs.clear();ws.clear();render()}
+function stop(){clearInterval(timer);timer=null;const p=$('play');if(p)p.textContent='Play'}
+function buildList(){$('list').innerHTML=$('src').value.split('\n').map((t,i)=>`<div><span class="n">${i+1}</span>${esc(t)||' '}</div>`).join('')}
+function render(){
+ const cur=!halted&&P[pc]?P[pc].line:-1;
+ [...$('list').children].forEach((d,i)=>d.className=i==cur?'cur':'');
+ {const c=$('list').children[cur];if(c){const l=$('list');l.scrollTop=Math.max(0,c.offsetTop-l.offsetTop-l.clientHeight/2)}}
+ $('regs').innerHTML=[...R16,...SEG].map(r=>{const v=R[r],s=['ax','bx','cx','dx'].includes(r),n=r[0].toUpperCase();return `<div class="reg${chg.has(r)?' w':''}"><b>${r.toUpperCase()}</b><code>${hx(v)}</code><span>${v}</span><small>${s?`${n}H ${hx(v>>8,2)}  ${n}L ${hx(v&255,2)}`:''}</small></div>`}).join('');
+ $('flags').innerHTML=[['ZF','z','the last result was zero'],['SF','s','the last result was negative'],['CF','c','carry or borrow'],['OF','o','signed overflow']].map(([n,k,t])=>`<span class="fl${F[k]?' on':''}" title="${t}">${n} ${F[k]}</span>`).join('');
+ const DB0=R.ds<<4,f=$('fmt').value,vs=new Set(Object.values(V).map(v=>v.a));let h='';
+ for(let r=0;r<8;r++){h+=`<span class="ad">${hx(r*16)}</span>`;for(let c=0;c<16;c++){const a=r*16+c,p=DB0+a,b=M[p];h+=`<i class="${ws.has(p)?'w':rs.has(p)?'r':''}${vs.has(a)?' v':''}" title="address ${hx(a)}: ${b} (${hx(b,2)}h)">${f=='h'?hx(b,2):f=='d'?b:b>31&&b<127?esc(String.fromCharCode(b)):'·'}</i>`}}
+ $('mem').innerHTML=h;
+ $('leg').innerHTML=Object.entries(V).map(([n,v])=>`<span><b>${esc(n)}</b> at ${hx(v.a)}, ${v.len>v.size?`${v.len/v.size} ${v.size==1?'bytes':'words'}`:v.size==1?'1 byte':'1 word'}</span>`).join('');
+ let s='';const n=Math.min(8,Math.max(0,(65534-R.sp)/2));
+ for(let k=0;k<n;k++){const a=R.sp+2*k,pa=phys('ss',a),w=M[pa]|M[pa+1]<<8;s+=`<div class="${ws.has(pa)?'w':''}"><code>${hx(a)}</code><code>${hx(w)}</code>${k?'':'<em>SP</em>'}</div>`}
+ $('stk').innerHTML=s||'<p class="mut">Empty. SP is FFFE, and the stack grows downward when you PUSH.</p>';
+ let iv='';for(let q=0;q<256;q++){const e=q*4,o=M[e]|M[e+1]<<8,sg=M[e+2]|M[e+3]<<8;if(o||sg)iv+=`<div class="${ws.has(e)?'w':''}"><code>INT ${hx(q,2)}h</code><code>${hx(sg)}:${hx(o)}</code><em>${P[o]?'line '+(P[o].line+1):'?'}</em></div>`}
+ $('ivt').innerHTML=iv||'<p class="mut">No interrupts hooked. Write an ISR address into addresses 0000 to 03FF to hook one.</p>';if(waiting)$('kb').focus();
+ $('con').textContent=out||'(nothing printed yet)';
+ const st=$('st');st.className=error?'bad':'';
+ st.textContent=error||(waiting?'Waiting for a key. Type it in the keyboard box under the console.':halted?`Finished after ${steps} step${steps==1?'':'s'}.`:P[pc]?`Line ${P[pc].line+1}`:'');
+ {const I=!halted&&P[pc],Ls=log[log.length-1],stk=['push','pop','call','ret','pushf','popf','iret','int','into'];
+ $('nx').innerHTML=(I?`<code class="big">${esc(I.txt)}</code><p>${esc(EX[I.op]||(C[I.op]?'a conditional jump: it jumps only if its flag condition is true':''))}</p>`:'')+(Ls?`<p class="d">Last step: ${esc(Ls.ch.join(', ')||'nothing changed')}</p>`:'');
+ const lo=Ls&&Ls.txt.split(/\s/)[0].toLowerCase(),sd=[...ws].some(a=>a<1024),dots={regs:chg.size>0,mem:ws.size>0&&!stk.includes(lo),stk:ws.size>0&&(stk.includes(lo)||sd),log:false};
+ document.querySelectorAll('[data-t]').forEach(b=>{if(b.getAttribute('aria-selected')!='true')b.classList.toggle('ch',!!dots[b.dataset.t]&&steps>0)})}
+ $('log').innerHTML=log.slice(-40).reverse().map(e=>`<li><b>Step ${e.n}</b><code>${esc(e.txt)}</code><p>${esc(e.why)}${e.note?'; '+esc(e.note):''}.</p><p class="d">${e.ch.length?esc(e.ch.join(', ')):'No register or memory changed'}</p></li>`).join('')||'<li><p class="mut">Press Step to run the first instruction.</p></li>'}
+function load(){reset();try{parse($('src').value)}catch(e){error=e.message;halted=true}
+ editing=false;$('src').hidden=true;$('list').hidden=false;$('edit').textContent='Edit program';buildList();hint();render()}
+function ensure(){if(editing)load()}
+const grp=k=>k.startsWith('Lab 7')?'Lab 7':k.startsWith('Lab 9')?'Lab 9':'Basics';
+$('ex').innerHTML=['Basics','Lab 7','Lab 9'].map(g=>`<optgroup label="${g}">${Object.keys(SAMPLES).filter(k=>grp(k)==g).map(k=>`<option>${esc(k)}</option>`).join('')}</optgroup>`).join('');
+function hint(){const h=HINT[$('ex').value]||{};$('brief').textContent=h.t||'';$('typeit').hidden=!h.k;$('typeit').textContent=h.k?`Type ${h.k} for me`:''}
+$('typeit').onclick=()=>{inbuf+=HINT[$('ex').value].k;if(waiting){waiting=false}render()};
+function tab(t){document.querySelectorAll('[data-t]').forEach(b=>{const on=b.dataset.t==t;b.setAttribute('aria-selected',on);if(on)b.classList.remove('ch');$('p-'+b.dataset.t).hidden=!on})}
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>tab(b.dataset.t));
+$('ex').onchange=()=>{$('src').value=SAMPLES[$('ex').value];load()};
+$('step').onclick=()=>{stop();ensure();step()};
+$('back').onclick=()=>{stop();if(!editing)stepBack()};
+$('play').onclick=()=>{if(timer)return stop();ensure();if(halted)return;$('play').textContent='Pause';timer=setInterval(()=>{if(!step())stop()},450)};
+$('end').onclick=()=>{stop();ensure();let k=0;while(!halted&&!waiting&&k++<20000)step(false);if(!halted&&!waiting){error='Stopped after 20,000 steps. Check for an infinite loop: does your loop counter change, and does the jump condition ever fail?';halted=true}render()};
+$('reset').onclick=()=>{ensure();load()};
+$('edit').onclick=()=>{if(editing)return load();stop();editing=true;$('src').hidden=false;$('list').hidden=true;$('edit').textContent='Assemble';$('src').focus()};
+$('fmt').onchange=render;
+$('kb').oninput=()=>{inbuf+=$('kb').value;$('kb').value='';if(waiting){waiting=false;render()}};
+$('kb').onkeydown=e=>{if(e.key==='Enter'){inbuf+='\r';if(waiting){waiting=false;render()}}};
+$('src').value=SAMPLES[$('ex').value];load();
+window.COAL={SAMPLES,open(n,k,src){$('ex').value=n;$('src').value=src||SAMPLES[n];load();inbuf=k||'';$('end').onclick();return{R,F,M,V,out,error,halted,steps,DB:R.ds<<4}}};
+</script></body></html>
